@@ -1,5 +1,25 @@
 [
   {
+    "version": "v24",
+    "profile": "ra-fc-xp4-af3-video-native-ram-fast-v24",
+    "archive": "gfx100s-2.13-full-v24.zip",
+    "archive_bytes": 11696214,
+    "download_url": "http://cdn.xlxs.top/gfx100s/firmware/gfx100s-2.13-full-v24.zip",
+    "github_url": "https://github.com/xlxsui/gfx100s-firmware/raw/refs/heads/main/firmware/gfx100s-2.13-full-v24.zip",
+    "paired_files": [
+      {
+        "name": "FFINIT.BIN",
+        "bytes": 41096,
+        "bytes_equal": true
+      },
+      {
+        "name": "FFBOOT.BIN",
+        "bytes": 37797888,
+        "bytes_equal": true
+      }
+    ]
+  },
+  {
     "profile": "ra-fc-eye",
     "archive": "gfx100s-2.13-full-0.1.2-preview.zip",
     "archive_bytes": 11760069,
