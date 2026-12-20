@@ -1,5 +1,11 @@
 /* 中文模块说明：GFX100S原厂脸眼链路只读观测，记录请求、硬件槽、候选、眼点及AF采用。 */
 #include "native_sd_diagnostic.h"
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+#include "native_af_snapshot.h"
+#ifdef GFX_NATIVE_AF_PROBE
+#include "native_xp4_probe.h"
+#endif
+#endif
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -11,6 +17,20 @@ enum {
     N_EYE_RAW, N_EYE_END, N_E_RECORD, N_SDK_CACHE, N_REGION_BEGIN,
     N_REGION_END, N_AF_SELECT, N_CANCEL, N_TIMING, N_SUBMIT_RETURN, N_FACE_PUBLISH
 };
+
+#ifdef GFX_NATIVE_AF_COMPACT
+/* 中文说明：连续短事件和低频结构快照分开，保留每次请求的时序与真正发布代次。 */
+enum { N_ALL_REQUEST=62, N_ALL_START, N_ALL_HARDWARE, N_ALL_BANK,
+       N_ALL_FACE_RAW, N_ALL_FACE_OUT, N_ALL_EYE_BEGIN, N_ALL_EYE_END,
+       N_ALL_REGION_BEGIN, N_ALL_REGION_END, N_ALL_CONFIG, N_ALL_REGION_ERROR };
+enum { N_LIGHT_CONFIG=74 };
+#ifdef GFX_NATIVE_AF_TABLE_STATUS
+static u32 gfx_native_diag_table_state=0xFFFFFFFFu;
+#endif
+static u32 gfx_native_diag_publish_generation;
+static u32 gfx_native_diag_raw_generation=0xFFFFFFFFu, gfx_native_diag_raw_count=0xFFFFFFFFu;
+static u32 gfx_native_diag_out_generation=0xFFFFFFFFu, gfx_native_diag_out_count=0xFFFFFFFFu;
+#endif
 
 typedef struct {
     u32 stack, id, capture, input, descriptor, output, flag, mode;
@@ -24,18 +44,28 @@ static u32 gfx_native_diag_eye_seen, gfx_native_diag_latest_eye, gfx_native_diag
 static u32 gfx_native_diag_latest_eye_capture;
 static u32 gfx_native_diag_face_tick, gfx_native_diag_eye_tick, gfx_native_diag_region_tick;
 static u32 gfx_native_diag_face_settings = 0xFFFFFFFFu, gfx_native_diag_af_selection = 0xFFFFFFFFu;
+#ifdef GFX_NATIVE_AF_PROBE
+volatile u32 gfx_native_diag_hits[31];
+#elif defined(GFX_NATIVE_AF_SNAPSHOT)
+volatile u32 gfx_native_diag_hits[26];
+#else
 volatile u32 gfx_native_diag_hits[24];
+#endif
 
 /* 方法说明：读取原厂当前INPUT设置和实际UI状态，作为日志字段而不改变设置。 */
 static u32 gfx_native_diag_settings(void) {
     return *(volatile const u8 *)0x01C982B7 | ((u32)*(volatile const u8 *)0x01C982B9 << 16);
 }
 
-/* 方法说明：沿原厂SDK取得100Hz tick，用于选择详细采样请求。 */
+/* 方法说明：详细采样沿原厂SDK取100Hz tick，轻量版关闭这一路详细采样计时。 */
 static u32 gfx_native_diag_tick(void) {
+#ifdef GFX_NATIVE_AF_LIGHTWEIGHT
+    return 0;
+#else
     u32 ticks;
     ((void (*)(u32 *, u32 *))0x012B7148)(&ticks, 0);
     return ticks;
+#endif
 }
 
 /* 方法说明：分别记录通用计数器原值、频率和CPU，供真机配对高分辨率耗时。 */
@@ -63,6 +93,10 @@ static NativeDiagCall *gfx_native_diag_call(u32 stack, u32 create) {
 
 /* 方法说明：按两个原始32位字分组记录结构，编号同时带记录索引及字节偏移。 */
 static void gfx_native_diag_words(u32 event, u32 id, u32 record, const void *pointer, u32 bytes) {
+#ifdef GFX_NATIVE_AF_LIGHTWEIGHT
+    /* 中文说明：轻量版保留短事件，结构转储入口直接返回。 */
+    (void)event; (void)id; (void)record; (void)pointer; (void)bytes;
+#else
     const u8 *data = pointer;
     for (u32 offset = 0; offset < bytes; offset += 8) {
         u32 a = 0, b = 0;
@@ -70,11 +104,24 @@ static void gfx_native_diag_words(u32 event, u32 id, u32 record, const void *poi
         for (u32 i = 0; i < 4 && offset + 4 + i < bytes; ++i) b |= (u32)data[offset + 4 + i] << (i * 8);
         GFX_SD_LOG(event, id, (record << 16) | offset, a, b);
     }
+#endif
 }
 
 /* 方法说明：详细请求每秒抽取一组，开关切换时立即抽取；各采样点保留原厂业务字段。 */
 void gfx_native_af_observe(u32 hook, const u32 *r) {
     __atomic_fetch_add(&gfx_native_diag_hits[hook], 1u, __ATOMIC_RELAXED);
+#ifdef GFX_NATIVE_AF_PROBE
+    if (hook>=26 && hook<=29) {
+        gfx_xp4_probe_shadow(hook-26,(const void *)(unsigned long)r[0]);
+        return;
+    }
+#endif
+#ifdef GFX_NATIVE_AF_PYRAMID
+    if (hook==25) {
+        gfx_af_snapshot_cache_pyramid((const void *)(unsigned long)r[0]);
+        return;
+    }
+#endif
     u32 stack = (u32)(unsigned long)(r + 14), settings = gfx_native_diag_settings();
     NativeDiagCall *call;
     if (hook == 23) {
@@ -93,10 +140,23 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         call = gfx_native_diag_call(r[11] + 4, 0);
         if (!call) break;
         gfx_native_diag_face_id = call->id;
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+        gfx_af_snapshot_accept(call->id,(const void *)(unsigned long)r[5],settings);
+#endif
+#ifdef GFX_NATIVE_AF_COMPACT
+        {
+            const u32 *descriptor=(const u32 *)(unsigned long)r[5];
+            GFX_SD_LOG(N_ALL_REQUEST,call->id,descriptor[0],descriptor[2],settings);
+        }
+#endif
         {
             u32 now = gfx_native_diag_tick();
+#ifdef GFX_NATIVE_AF_LIGHTWEIGHT
+            gfx_native_diag_face_capture = 0;
+#else
             gfx_native_diag_face_capture = !gfx_native_diag_face_tick ||
                 now - gfx_native_diag_face_tick >= 100 || settings != gfx_native_diag_face_settings;
+#endif
             call->capture = gfx_native_diag_face_capture;
             if (!call->capture) break;
             gfx_native_diag_face_tick = now;
@@ -109,6 +169,29 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         }
         break;
     case 3: /* 025A9E54：硬件工作配置入口。 */
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+        gfx_af_snapshot_begin(gfx_native_diag_face_id,(const void *)(unsigned long)r[0]);
+#endif
+#ifdef GFX_NATIVE_AF_COMPACT
+        {
+            const u8 *request=(const u8 *)(unsigned long)r[0];
+#ifdef GFX_NATIVE_AF_LIGHTWEIGHT
+            GFX_SD_LOG(N_LIGHT_CONFIG,gfx_native_diag_face_id,
+                       *(const u16 *)(request+2)|((u32)request[1]<<16),
+                       *(const u32 *)(request+8),*(const u16 *)(request+14));
+#ifdef GFX_NATIVE_AF_TABLE_STATUS
+            u32 table_state=*(volatile const u32 *)0x049100A0;
+            if (table_state!=gfx_native_diag_table_state) {
+                gfx_native_diag_table_state=table_state;
+                GFX_SD_LOG(75,gfx_native_diag_face_id,table_state,8,0x04910000);
+            }
+#endif
+#else
+            GFX_SD_LOG(N_ALL_CONFIG,gfx_native_diag_face_id,*(const u16 *)(request+2),
+                       *(const u32 *)(request+8),*(const u32 *)(request+0x88));
+#endif
+        }
+#endif
         if (gfx_native_diag_face_capture) {
             const u8 *request = (const u8 *)(unsigned long)r[0];
             GFX_SD_LOG(N_CONFIG, gfx_native_diag_face_id, *(const u16 *)(request + 2),
@@ -116,10 +199,27 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
             gfx_native_diag_words(N_CONFIG, gfx_native_diag_face_id, 1, request + 0x10, 120);
         }
         break;
-    case 4: /* 六路就绪后、实际START前。 */
+#ifdef GFX_NATIVE_AF_PROBE
+    case 30: /* 原厂配置和输入检查已完成，六路准备命令之前。 */
+        gfx_af_snapshot_frame(gfx_native_diag_face_id);
+        gfx_xp4_probe_start(gfx_native_diag_face_id);
+        break;
+#endif
+    case 4: /* 六路就绪后、实际START前，记录原厂启动时序。 */
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+#ifndef GFX_NATIVE_AF_PROBE
+        gfx_af_snapshot_frame(gfx_native_diag_face_id);
+#endif
+#endif
+#ifdef GFX_NATIVE_AF_COMPACT
+        GFX_SD_LOG(N_ALL_START,gfx_native_diag_face_id,gfx_native_diag_publish_generation,0,0);
+#endif
         if (gfx_native_diag_face_capture) gfx_native_diag_time(gfx_native_diag_face_id, 2);
         break;
     case 5: /* 原驱动已读出的三字硬件槽。 */
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+        gfx_af_snapshot_slot(gfx_native_diag_face_id,r[6],(const void *)(unsigned long)r[5]);
+#endif
         if (gfx_native_diag_face_capture) {
             const u32 *slot = (const u32 *)(unsigned long)r[5];
             GFX_SD_LOG(N_RAW0, gfx_native_diag_face_id, r[6], slot[0], slot[1]);
@@ -127,12 +227,34 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         }
         break;
     case 6: /* 完成处理的结果头已存入原函数栈。 */
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+        gfx_af_snapshot_hardware(gfx_native_diag_face_id,(const void *)(unsigned long)(r[11]-0x1C));
+#endif
+#ifdef GFX_NATIVE_AF_PROBE
+        gfx_xp4_probe_hardware(gfx_native_diag_face_id);
+#endif
+#ifdef GFX_NATIVE_AF_COMPACT
+        {
+            const u8 *header=(const u8 *)(unsigned long)(r[11]-0x1C);
+            GFX_SD_LOG(N_ALL_HARDWARE,gfx_native_diag_face_id,header[0],
+                       *(const u32 *)(header+4),*(const u32 *)(header+8));
+        }
+#endif
         if (gfx_native_diag_face_capture) {
             gfx_native_diag_words(N_HEADER, gfx_native_diag_face_id, 0, (void *)(unsigned long)(r[11] - 0x1C), 16);
             gfx_native_diag_time(gfx_native_diag_face_id, 3);
         }
         break;
     case 7: /* 上层整理接口中间候选，按原始结构保存。 */
+#ifdef GFX_NATIVE_AF_COMPACT
+        {
+            u32 count=*(const u8 *)0x03AD7ABC;
+            if (gfx_native_diag_raw_generation!=gfx_native_diag_publish_generation || gfx_native_diag_raw_count!=count) {
+                gfx_native_diag_raw_generation=gfx_native_diag_publish_generation;gfx_native_diag_raw_count=count;
+                GFX_SD_LOG(N_ALL_FACE_RAW,gfx_native_diag_completed_face,gfx_native_diag_publish_generation,count,r[0]);
+            }
+        }
+#endif
         if (gfx_native_diag_completed_capture) {
             const u8 *records = (const u8 *)0x03AD7ABC;
             u32 count = records[0];
@@ -142,6 +264,15 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         }
         break;
     case 8: /* 已截到10条的上层候选，保留坐标变换后的全部记录。 */
+#ifdef GFX_NATIVE_AF_COMPACT
+        {
+            u32 count=*(const u8 *)(unsigned long)r[7];
+            if (gfx_native_diag_out_generation!=gfx_native_diag_publish_generation || gfx_native_diag_out_count!=count) {
+                gfx_native_diag_out_generation=gfx_native_diag_publish_generation;gfx_native_diag_out_count=count;
+                GFX_SD_LOG(N_ALL_FACE_OUT,gfx_native_diag_completed_face,gfx_native_diag_publish_generation,count,0);
+            }
+        }
+#endif
         if (gfx_native_diag_completed_capture) {
             const u8 *records = (const u8 *)(unsigned long)r[7];
             u32 count = records[0];
@@ -155,9 +286,16 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         call->id = ++gfx_native_diag_eye_seen;
         call->input = r[0]; call->descriptor = *(const u32 *)(unsigned long)stack;
         call->output = *(const u32 *)(unsigned long)(stack + 4);
+#ifdef GFX_NATIVE_AF_COMPACT
+        GFX_SD_LOG(N_ALL_EYE_BEGIN,call->id,gfx_native_diag_completed_face,gfx_native_diag_publish_generation,settings);
+#endif
         {
             u32 now = gfx_native_diag_tick();
+            #ifdef GFX_NATIVE_AF_LIGHTWEIGHT
+            call->capture = 0;
+            #else
             call->capture = !gfx_native_diag_eye_tick || now - gfx_native_diag_eye_tick >= 100;
+            #endif
             if (!call->capture) break;
             gfx_native_diag_eye_tick = now;
             GFX_SD_LOG(N_EYE_BEGIN, call->id, gfx_native_diag_completed_face, r[0], r[1] | (r[2] << 16));
@@ -184,6 +322,10 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         if (call) {
             gfx_native_diag_latest_eye = call->id;
             gfx_native_diag_latest_eye_capture = call->capture;
+#ifdef GFX_NATIVE_AF_COMPACT
+            const u32 *points=(const u32 *)(unsigned long)call->output;
+            GFX_SD_LOG(N_ALL_EYE_END,call->id,gfx_native_diag_publish_generation,points[0],points[1]);
+#endif
             if (call->capture) {
                 gfx_native_diag_words(N_EYE_END, call->id, 0, (void *)(unsigned long)call->output, 8);
                 gfx_native_diag_time(call->id, 6);
@@ -210,9 +352,16 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         call->id = ++gfx_native_diag_region_seen;
         call->input = r[0]; call->output = r[3]; call->flag = *(const u32 *)(unsigned long)stack;
         call->mode = r[1];
+#ifdef GFX_NATIVE_AF_COMPACT
+        GFX_SD_LOG(N_ALL_REGION_BEGIN,call->id,gfx_native_diag_latest_eye,r[1],settings);
+#endif
         {
             u32 now = gfx_native_diag_tick();
+            #ifdef GFX_NATIVE_AF_LIGHTWEIGHT
+            call->capture = 0;
+            #else
             call->capture = !gfx_native_diag_region_tick || now - gfx_native_diag_region_tick >= 100;
+            #endif
             if (!call->capture) break;
             gfx_native_diag_region_tick = now;
             GFX_SD_LOG(N_REGION_BEGIN, call->id, gfx_native_diag_latest_eye, r[1], settings);
@@ -222,6 +371,13 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
     case 16: /* 区域接口统一返回，读取实际输出状态与区域。 */
         call = gfx_native_diag_call(r[11] + 4, 0);
         if (call) {
+#ifdef GFX_NATIVE_AF_COMPACT
+            u32 has_region=r[0]==0 && call->flag ? *(const u8 *)(unsigned long)call->flag : 0;
+            const u32 *area=(const u32 *)(unsigned long)call->output;
+            GFX_SD_LOG(N_ALL_REGION_END,call->id,has_region|(call->mode<<8),
+                       has_region && area ? area[0]:0,has_region && area ? area[1]:0);
+            if (r[0]) GFX_SD_LOG(N_ALL_REGION_ERROR,call->id,r[0],call->mode,gfx_native_diag_publish_generation);
+#endif
             if (call->capture) {
                 u32 valid = r[0] == 0 && call->flag ? *(const u8 *)(unsigned long)call->flag : 0;
                 GFX_SD_LOG(N_REGION_END, call->id, valid, r[0], call->mode);
@@ -240,8 +396,13 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         }
         break;
     case 18:
+#ifdef GFX_NATIVE_AF_PROBE
+        gfx_xp4_probe_cancel(gfx_native_diag_face_id);
+#endif
         GFX_SD_LOG(N_CANCEL, gfx_native_diag_face_id, r[13], *(const u32 *)0x01CC6424, settings);
+#ifndef GFX_NATIVE_AF_LIGHTWEIGHT
         gfx_sd_log_request_flush();
+#endif
         break;
     case 19:
         call = gfx_native_diag_call(r[11] + 4, 0);
@@ -251,14 +412,39 @@ void gfx_native_af_observe(u32 hook, const u32 *r) {
         }
         break;
     case 20: /* 原厂结果bank切换点：候选读取使用已完成代次。 */
+#ifndef GFX_NATIVE_AF_COMPACT
         gfx_native_diag_completed_face = gfx_native_diag_face_id;
         gfx_native_diag_completed_capture = gfx_native_diag_face_capture;
+#endif
         if (gfx_native_diag_completed_capture) {
             GFX_SD_LOG(N_FACE_PUBLISH, gfx_native_diag_completed_face,
                 *(const u8 *)0x03AB8C18, *(const u8 *)0x028ED84F, 0);
             gfx_sd_log_request_flush();
         }
         break;
+#ifdef GFX_NATIVE_AF_COMPACT
+    case 21: /* 025AB9A4：两处bank写入及发布标志均已执行。 */
+        gfx_native_diag_completed_face=gfx_native_diag_face_id;
+        gfx_native_diag_completed_capture=gfx_native_diag_face_capture;
+        ++gfx_native_diag_publish_generation;
+        GFX_SD_LOG(N_ALL_BANK,gfx_native_diag_completed_face,gfx_native_diag_publish_generation,
+                   *(const u8 *)0x03AB8C18,*(const u8 *)0x028ED84F);
+        break;
+#endif
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+    case 22: /* 原厂025AB9C0完成栈分配后：同请求原始评分及完整工作描述。 */
+        gfx_af_snapshot_candidates(gfx_native_diag_face_id,(const void *)(unsigned long)r[0],(const void *)(unsigned long)r[1]);
+#ifdef GFX_NATIVE_AF_PROBE
+        gfx_xp4_probe_candidates(gfx_native_diag_face_id,(void *)(unsigned long)r[0],(void *)(unsigned long)r[1]);
+#endif
+        break;
+    case 24: /* 025B4C08：原厂CPU候选筛选完成，观察修改后池。 */
+#ifdef GFX_NATIVE_AF_PROBE
+        gfx_xp4_probe_finish(gfx_native_diag_face_id);
+#endif
+        gfx_af_snapshot_finish(gfx_native_diag_face_id);
+        break;
+#endif
     default:
         break;
     }

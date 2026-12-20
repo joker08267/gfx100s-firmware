@@ -12,7 +12,7 @@ class FirmwareImage:
         """方法说明：在输入边界核对一次原厂版本摘要，并取得反相后的更新容器。"""
         raw = path.read_bytes()
         if len(raw) != config['source_bytes'] or hashlib.sha256(raw).hexdigest() != config['source_sha256']:
-            raise ValueError('请提供配置对应的GFX100S 2.13原厂GXUP0004.DAT')
+            raise ValueError(f'请提供配置对应的 GFX100S {config.get("firmware", "2.13")} 原厂 GXUP0004.DAT')
         self.data = raw.translate(bytes.maketrans(bytes(range(256)), bytes(255 - value for value in range(256))))
         self.config = config
 

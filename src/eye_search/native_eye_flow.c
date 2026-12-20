@@ -1,4 +1,17 @@
 /* 中文模块说明：原厂局部眼搜索的等结果重采样与小整数区域排序模块。 */
+/* 中文说明：从原厂眼搜索接点读取查表和取消状态，v25 使用已核对的原生应用地址。 */
+#ifdef GFX100S_V25
+#define EYE_SINE 0x025A1154
+#define EYE_COSINE 0x025A11C8
+#define EYE_SELECT 0x025A5DCC
+#define EYE_CANCEL 0x03ADB8F0
+#else
+#define EYE_SINE 0x025A1278
+#define EYE_COSINE 0x025A12EC
+#define EYE_SELECT 0x025A5EF0
+#define EYE_CANCEL 0x03ADB9C0
+#endif
+
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef signed short i16;
@@ -39,11 +52,11 @@ int gfx_eye_resample(u8 *output, u32 width_arg, u32 height_arg, const u16 *cente
     if (cx + ((step * (width_arg >> 1)) >> 10) + 1 >= input_width) return 0;
     if (cy + ((step * (height_arg >> 1)) >> 10) + 1 >= input_height) return 0;
     if ((i16)height <= 0) return 1;
-    volatile u8 *cancel = (volatile u8 *)0x03ADB9C0;
+    volatile u8 *cancel = (volatile u8 *)EYE_CANCEL;
     if (*cancel == 1) return 0;
     i32 roll = (i16)roll_arg;
-    i32 sine = ((i32 (*)(i32))0x025A1278)(roll);
-    i32 cosine = ((i32 (*)(i32))0x025A12EC)(roll);
+    i32 sine = ((i32 (*)(i32))EYE_SINE)(roll);
+    i32 cosine = ((i32 (*)(i32))EYE_COSINE)(roll);
     i32 origin_x = 512 - step * (width_arg >> 1);
     i32 y_acc = 512 - step * (height_arg >> 1);
     for (i32 y = 0; y < (i16)height; ++y, y_acc += step) {
@@ -110,7 +123,7 @@ static i32 rank_region(const i32 *features) {
 /* 方法说明：先走原厂形状标记与选择，再用局部区域质量决定是否采用学习排序结果。 */
 void gfx_eye_select(u16 *output, EyeRegion *regions, i32 count, const u16 *parameters,
                     u32 eye, u32 mode, const void *thresholds) {
-    ((void (*)(void *, void *, i32, const void *, u32, u32, const void *))0x025A5EF0)(
+    ((void (*)(void *, void *, i32, const void *, u32, u32, const void *))EYE_SELECT)(
         output, regions, count, parameters, eye, mode, thresholds);
     /* 中文说明：首版排序训练覆盖正面双眼；两条侧面分支继续沿用原厂采用逻辑。 */
     if (!gfx_eye_rank_model.enabled || (eye != 9 && eye != 10)) return;

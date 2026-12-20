@@ -1,0 +1,408 @@
+{
+  "native_dat_bytes": 50197040,
+  "native_dat_sha256": "d3919849a5615fb349715c4f0570673eaa8b502d270cb24eabdaf1d9155da58b",
+  "retain_213_addresses": [
+    0,
+    14811136
+  ],
+  "ram_bytes": 78839808,
+  "profile": {
+    "name": "ra-fc-xp4-af3-preprocess-native-runtime-v1",
+    "description": "原生应用＋RA／FC＋190与AF三窗",
+    "modules": [
+      "ra",
+      "fc",
+      "native-af-diagnostics",
+      "native-eye-window36",
+      "native-eye-resample",
+      "native-eye-ranker",
+      "native-xp4-empty-rescue",
+      "video-films",
+      "large-film-title",
+      "native-xp4-table-tuning",
+      "native-xp4-190-af3",
+      "legacy-ra-resources"
+    ],
+    "loader": "rom",
+    "layout": "raw"
+  },
+  "application_minor_bcd": "0x12",
+  "modules": [
+    {
+      "name": "ra",
+      "regions": [
+        {
+          "address": 8949760,
+          "memory_bytes": 196,
+          "file_bytes": 196
+        },
+        {
+          "address": 73924608,
+          "memory_bytes": 66484,
+          "file_bytes": 66484
+        },
+        {
+          "address": 74055680,
+          "memory_bytes": 84,
+          "file_bytes": 84
+        },
+        {
+          "address": 8820736,
+          "memory_bytes": 1084,
+          "file_bytes": 1084
+        }
+      ]
+    },
+    {
+      "name": "fc",
+      "regions": [
+        {
+          "address": 8847360,
+          "memory_bytes": 36864,
+          "file_bytes": 36864
+        },
+        {
+          "address": 8884224,
+          "memory_bytes": 56712,
+          "file_bytes": 56712
+        },
+        {
+          "address": 73991092,
+          "memory_bytes": 292,
+          "file_bytes": 292
+        }
+      ]
+    },
+    {
+      "name": "native-af-diagnostics",
+      "regions": [
+        {
+          "address": 8953856,
+          "memory_bytes": 6322,
+          "file_bytes": 6322,
+          "flags": 5
+        },
+        {
+          "address": 76566528,
+          "memory_bytes": 44392,
+          "file_bytes": 40,
+          "flags": 6
+        },
+        {
+          "address": 9031680,
+          "memory_bytes": 2876,
+          "file_bytes": 2876,
+          "flags": 5
+        },
+        {
+          "address": 76677120,
+          "memory_bytes": 37888,
+          "file_bytes": 0,
+          "flags": 6
+        },
+        {
+          "address": 9003008,
+          "memory_bytes": 4608,
+          "file_bytes": 4608
+        }
+      ],
+      "symbols": {
+        "": 0,
+        "native_sd_diagnostic.c": 0,
+        "$a.0": 8957920,
+        "gfx_sdlog_active": 76574804,
+        "gfx_sdlog_next": 76574808,
+        "gfx_sdlog_ring": 76574812,
+        "gfx_sdlog_wake_pending": 76591196,
+        "gfx_sdlog_started": 76566592,
+        "gfx_sdlog_frequency": 76566596,
+        "gfx_sdlog_path": 76566528,
+        ".L__const.gfx_sd_log_init.task": 8960128,
+        "gfx_sdlog_writer": 8954908,
+        "gfx_sdlog_create.digits": 8960152,
+        "gfx_sdlog_file_index": 76609740,
+        "gfx_sdlog_force": 76591200,
+        "gfx_sdlog_written_sequence": 76591244,
+        "gfx_sdlog_file_created": 76591248,
+        "gfx_sdlog_last_flush": 76591256,
+        "gfx_sdlog_text": 76591296,
+        "gfx_sdlog_volume_bytes": 76609728,
+        "gfx_sdlog_volume": 76609732,
+        "gfx_sdlog_session": 76609736,
+        "gfx_sdlog_poll_count": 76591204,
+        "gfx_sdlog_last_poll": 76591208,
+        "gfx_sdlog_stack": 76566608,
+        "native_af_diagnostic.c": 0,
+        "gfx_native_diag_ready": 76609840,
+        "$d.1": 8958056,
+        "$a.2": 8958140,
+        "gfx_native_diag_call": 8959908,
+        "gfx_native_diag_submit_seen": 76609844,
+        "gfx_native_diag_calls": 76609876,
+        "gfx_native_diag_latest_eye_capture": 76609868,
+        "gfx_native_diag_latest_eye": 76609864,
+        "gfx_native_diag_face_id": 76609848,
+        "gfx_native_diag_region_seen": 76609872,
+        "gfx_native_diag_publish_generation": 76609852,
+        "gfx_native_diag_raw_generation": 76566548,
+        "gfx_native_diag_raw_count": 76566552,
+        "gfx_native_diag_completed_face": 76609856,
+        "gfx_native_diag_table_state": 76566544,
+        "gfx_native_diag_out_count": 76566560,
+        "gfx_native_diag_out_generation": 76566556,
+        "gfx_native_diag_eye_seen": 76609860,
+        "gfx_native_diag_af_selection": 76566564,
+        "gfx_native_diag_time": 8960036,
+        "gfx_native_diag_call_slot": 76610900,
+        "gfx_sd_log_heap": 8953856,
+        "gfx_sd_log_emit": 8954256,
+        "gfx_sd_log_cpu": 8954500,
+        "gfx_sd_log_init": 8954512,
+        "gfx_sdlog_task_result": 76574800,
+        "gfx_sdlog_open_result": 76591228,
+        "gfx_sdlog_lost_events": 76591232,
+        "gfx_sdlog_last_write_result": 76591216,
+        "gfx_sdlog_written_bytes": 76591236,
+        "gfx_sdlog_last_seek_result": 76591224,
+        "gfx_sdlog_last_close_result": 76591220,
+        "gfx_sdlog_window_start": 76591240,
+        "gfx_sd_log_request_flush": 8957452,
+        "gfx_sd_log_poll": 8957552,
+        "gfx_native_af_observe": 8957920,
+        "gfx_native_diag_hits": 76609744
+      },
+      "hooks": [
+        {
+          "address": 39538404,
+          "entry": 9003008,
+          "id": 1,
+          "old_bytes": "f0482de914b08de2"
+        },
+        {
+          "address": 39538496,
+          "entry": 9003264,
+          "id": 2,
+          "old_bytes": "080091e559d1ffeb"
+        },
+        {
+          "address": 39492912,
+          "entry": 9003520,
+          "id": 3,
+          "old_bytes": "10482de908b08de2"
+        },
+        {
+          "address": 39493096,
+          "entry": 9003776,
+          "id": 4,
+          "old_bytes": "0c004be20c4060e5"
+        },
+        {
+          "address": 39493208,
+          "entry": 9004032,
+          "id": 6,
+          "old_bytes": "b6515be1283206e3"
+        },
+        {
+          "address": 39533444,
+          "entry": 9004288,
+          "id": 7,
+          "old_bytes": "40000be50030d4e5"
+        },
+        {
+          "address": 39533728,
+          "entry": 9004544,
+          "id": 8,
+          "old_bytes": "ec3907e3ad3340e3"
+        },
+        {
+          "address": 39488268,
+          "entry": 9004800,
+          "id": 9,
+          "old_bytes": "f04f2de920b08de2"
+        },
+        {
+          "address": 39488880,
+          "entry": 9005056,
+          "id": 12,
+          "old_bytes": "20d04be2f08fbde8"
+        },
+        {
+          "address": 39458352,
+          "entry": 9005312,
+          "id": 15,
+          "old_bytes": "f0482de914b08de2"
+        },
+        {
+          "address": 39458536,
+          "entry": 9005568,
+          "id": 16,
+          "old_bytes": "14d04be2f088bde8"
+        },
+        {
+          "address": 39101664,
+          "entry": 9005824,
+          "id": 17,
+          "old_bytes": "0820c4e52d20d5e5"
+        },
+        {
+          "address": 39535732,
+          "entry": 9006080,
+          "id": 18,
+          "old_bytes": "00482de904b08de2"
+        },
+        {
+          "address": 39538680,
+          "entry": 9006336,
+          "id": 19,
+          "old_bytes": "0700a0e114d04be2"
+        },
+        {
+          "address": 39538028,
+          "entry": 9006592,
+          "id": 23,
+          "old_bytes": "0130a0e30d30c4e5"
+        },
+        {
+          "address": 39499904,
+          "entry": 9006848,
+          "id": 21,
+          "old_bytes": "00d08be204b09de4"
+        },
+        {
+          "address": 18896960,
+          "entry": 9007104,
+          "id": 31,
+          "old_bytes": "00482de904b08de2"
+        },
+        {
+          "address": 18895868,
+          "entry": 9007360,
+          "id": 32,
+          "old_bytes": "f84f2de924b08de2"
+        },
+        {
+          "address": 8955000,
+          "id": 33,
+          "old_bytes": "0000000000000000"
+        }
+      ]
+    },
+    {
+      "name": "native-eye-window36",
+      "regions": [
+        {
+          "address": 9011200,
+          "memory_bytes": 418,
+          "file_bytes": 418,
+          "flags": 5
+        },
+        {
+          "address": 9012224,
+          "memory_bytes": 84,
+          "file_bytes": 84
+        }
+      ]
+    },
+    {
+      "name": "native-eye-resample",
+      "regions": [
+        {
+          "address": 9015296,
+          "memory_bytes": 16384,
+          "file_bytes": 16384
+        }
+      ]
+    },
+    {
+      "name": "native-eye-ranker",
+      "regions": []
+    },
+    {
+      "name": "native-xp4-empty-rescue",
+      "regions": [
+        {
+          "address": 9039872,
+          "memory_bytes": 4096,
+          "file_bytes": 4096,
+          "flags": 5
+        }
+      ]
+    },
+    {
+      "name": "video-films",
+      "regions": [
+        {
+          "address": 8966144,
+          "memory_bytes": 4096,
+          "file_bytes": 2880
+        }
+      ]
+    },
+    {
+      "name": "large-film-title",
+      "regions": [
+        {
+          "address": 8998912,
+          "memory_bytes": 4096,
+          "file_bytes": 4096,
+          "flags": 7
+        }
+      ]
+    },
+    {
+      "name": "native-xp4-table-tuning",
+      "regions": [
+        {
+          "address": 8962048,
+          "memory_bytes": 4096,
+          "file_bytes": 4096
+        },
+        {
+          "address": 76611584,
+          "memory_bytes": 16384,
+          "file_bytes": 16384
+        }
+      ]
+    },
+    {
+      "name": "native-xp4-190-af3",
+      "regions": [
+        {
+          "address": 8978432,
+          "memory_bytes": 20480,
+          "file_bytes": 20480,
+          "flags": 5
+        },
+        {
+          "address": 76742656,
+          "memory_bytes": 2097152,
+          "file_bytes": 0,
+          "flags": 6
+        }
+      ]
+    },
+    {
+      "name": "legacy-ra-resources",
+      "regions": [
+        {
+          "address": 8781824,
+          "memory_bytes": 8192,
+          "file_bytes": 8192,
+          "flags": 5
+        },
+        {
+          "address": 8790016,
+          "memory_bytes": 30720,
+          "file_bytes": 30720,
+          "flags": 5
+        },
+        {
+          "address": 32669760,
+          "memory_bytes": 4032,
+          "file_bytes": 4032,
+          "flags": 5
+        }
+      ]
+    }
+  ]
+}

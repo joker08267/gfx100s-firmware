@@ -1,5 +1,9 @@
 /* 中文模块说明：GFX100S 2.13 SD诊断写卡器，检测线程只写RAM事件，独立任务用原厂文件接口落盘。 */
 #include "native_sd_diagnostic.h"
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+#include "native_af_snapshot.h"
+static unsigned int gfx_sdlog_binary_index;
+#endif
 
 #ifndef GFX_SD_LOG_RING_EVENTS
 #define GFX_SD_LOG_RING_EVENTS 256
@@ -88,6 +92,31 @@ static unsigned int gfx_sdlog_create(void) {
     return ((unsigned int (*)(const char *, unsigned int))0x012B38B8)(gfx_sdlog_path, 1);
 }
 
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+/* 方法说明：生成独立8.3二进制文件，沿用当前日志SD盘和原厂文件接口。 */
+int gfx_sd_log_binary(const void *data,unsigned int bytes,unsigned int *index) {
+    char path[]="C:\\XF000001.BIN";
+    static const char digits[]="0123456789ABCDEF";
+    path[0]=gfx_sdlog_path[0];
+    for (;;) {
+        ++gfx_sdlog_binary_index;
+        for (unsigned int i=0;i<6;++i) path[5+i]=digits[(gfx_sdlog_binary_index>>(20-i*4))&15];
+        unsigned int old=((unsigned int (*)(const char *,unsigned int))0x012B38B8)(path,0);
+        if (!old) break;
+        ((int (*)(unsigned int,unsigned int,unsigned int))0x012B39B4)(old,0,0);
+    }
+    *index=gfx_sdlog_binary_index;
+    unsigned int handle=((unsigned int (*)(const char *,unsigned int))0x012B38B8)(path,1);
+    if (!handle) return -1;
+    int result=((int (*)(unsigned int,unsigned int,const void *))0x012B3B08)(handle,bytes,data);
+    int closed=((int (*)(unsigned int,unsigned int,unsigned int))0x012B39B4)(handle,0,0);
+    return closed==0 ? result : closed;
+}
+
+/* 方法说明：将已创建的AF日志会话号写入采样头用于跨文件关联。 */
+unsigned int gfx_sd_log_session_id(void) { return gfx_sdlog_session; }
+#endif
+
 /* 方法说明：每卷写512字节会话头，保存会话编号、卷号、时钟格式和频率。 */
 static int gfx_sdlog_header(unsigned int handle) {
     char header[512];
@@ -170,7 +199,13 @@ static int gfx_sdlog_drain(unsigned int force) {
     unsigned int available = __atomic_load_n(&gfx_sdlog_next, __ATOMIC_ACQUIRE);
     if (available == gfx_sdlog_written_sequence) return 0;
     unsigned long long now = gfx_sdlog_clock();
-    if (!force && gfx_sdlog_file_created && available - gfx_sdlog_written_sequence < 16 &&
+    /* 中文说明：轻量版按时间或240条事件合批，普通模式沿用原批次条件。 */
+#ifdef GFX_SD_LOG_LIGHTWEIGHT
+    unsigned int batch_threshold = GFX_LOG_BATCH_EVENTS;
+#else
+    unsigned int batch_threshold = 16;
+#endif
+    if (!force && gfx_sdlog_file_created && available - gfx_sdlog_written_sequence < batch_threshold &&
         (!gfx_sdlog_frequency || now - gfx_sdlog_last_flush < gfx_sdlog_frequency / 4u)) return 0;
     char *out = gfx_sdlog_text;
     unsigned int cursor = gfx_sdlog_written_sequence;
@@ -210,6 +245,9 @@ static void gfx_sdlog_writer(unsigned int unused) {
         __atomic_store_n(&gfx_sdlog_wake_pending, 0, __ATOMIC_RELEASE);
         unsigned int force = __atomic_exchange_n(&gfx_sdlog_force, 0, __ATOMIC_ACQ_REL);
         while (gfx_sdlog_drain(force)) {}
+#ifdef GFX_NATIVE_AF_SNAPSHOT
+        gfx_af_snapshot_drain();
+#endif
     }
 }
 
