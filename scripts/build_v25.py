@@ -59,7 +59,7 @@ def prepare_baseline(dat, native_dat, cache, compiler):
     return loader
 
 
-def build(dat, native_dat, output, compiler):
+def build(dat, native_dat, output, compiler, *, revision="v25", apply_features=None):
     """方法说明：编译录像模块，组合快速读出、源槽交接和 RAW 区域并生成两个 BIN。"""
     output = output.resolve()
     with TemporaryDirectory(prefix='gfx100s-v25-') as workspace:
@@ -81,6 +81,8 @@ def build(dat, native_dat, output, compiler):
 
         selected = cache / profile / 'selected'
         boot = (selected / 'ffboot.bin').read_bytes()
+        if apply_features:
+            boot = apply_features(ROOT, cache, compiler, boot)
         init = bytearray((selected / 'ffinit.bin').read_bytes())
         # 中文说明：沿用 v25 已验证的快速读卡和还原工作区。
         struct.pack_into('<I', init, 0x478C, 0x0A300000)
@@ -89,19 +91,19 @@ def build(dat, native_dat, output, compiler):
         output.mkdir(parents=True, exist_ok=True)
         (output / 'FFINIT.BIN').write_bytes(init)
         (output / 'FFBOOT.BIN').write_bytes(boot)
-    print(json.dumps(dict(version='v25', output=str(output), FFINIT=len(init), FFBOOT=len(boot)),
+    print(json.dumps(dict(version=revision, output=str(output), FFINIT=len(init), FFBOOT=len(boot)),
                      ensure_ascii=False))
 
 
-def main():
+def main(revision="v25", apply_features=None):
     """方法说明：从命令行读取两个原厂固件版本及 ARM Clang 路径。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dat', required=True, type=Path, help='GFX100S 2.13 原厂 DAT')
     parser.add_argument('--native-dat', required=True, type=Path, help='GFX100S 2.12 原厂 DAT')
-    parser.add_argument('--output', type=Path, default=ROOT / 'sd/v25')
+    parser.add_argument('--output', type=Path, default=ROOT / 'sd' / revision)
     parser.add_argument('--clang', default='clang', help='支持 ARMv7 和 LLD 的 Clang')
     args = parser.parse_args()
-    build(args.dat, args.native_dat, args.output, args.clang)
+    build(args.dat, args.native_dat, args.output, args.clang, revision=revision, apply_features=apply_features)
 
 
 if __name__ == '__main__':

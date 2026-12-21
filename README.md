@@ -2,11 +2,11 @@
 
 给初代 **FUJIFILM GFX100S（原厂固件 2.13）** 优化原厂人脸／人眼检测并加入 4K 59.94P／50P 视频，同时保留 REALA ACE、FORTE CHROME。从 SD 卡启动后即可使用。
 
-**[七牛 CDN 下载 v25 完整版（HTTP）](http://cdn.xlxs.top/gfx100s/firmware/gfx100s-2.13-full-v25.zip)** · **[GitHub 下载（HTTPS）](https://github.com/xlxsui/gfx100s-firmware/raw/refs/heads/main/firmware/gfx100s-2.13-full-v25.zip)** · **[测试结果和维护交接](docs/v25交接.md)**
+**[七牛 CDN 下载 v34（HTTP）](http://cdn.xlxs.top/gfx100s/firmware/gfx100s-2.13-full-v34.zip)** · **[GitHub 下载（HTTPS）](https://github.com/xlxsui/gfx100s-firmware/raw/refs/heads/main/firmware/gfx100s-2.13-full-v34.zip)** · [v34 测试结果](docs/v34.md)
 
-约 11.15 MiB。解压得到两个配对 BIN。v25 录像中暂停诊断写卡，停录后恢复并汇总。当前版本供社区体验与接续维护。
+v34 完整版约 11.16 MiB，包含 RA／FC、脸眼优化、4K 59.94P／50P 和快速启动。新增第四窗眼点辅助找脸和换人重捕。离线跟踪状态下快速换图命中从 15/24 提升至 23/24，视频中断从 27 次增加到 32 次。
 
-ZIP 的 SHA-256 为 `f14b33457b67f42b1c491d5524f1b4c872cd3410cb7494872d883039bfb80413`。
+ZIP 的 SHA-256 为 `d7db342b79324826fa1b98db020d3db8741cb43f7a578eae31c51ba47aec308b`。
 
 **SD扩展启动只使用exFAT格式的SD卡。** FAT32已有菜单自行翻页、进入菜单卡死的反馈，改为exFAT并重新复制同一包的两个BIN后恢复正常。格式化前请备份卡内文件，操作见[SD卡准备](docs/SD卡准备.md)。
 
@@ -51,7 +51,7 @@ RA／FC 的显示接入、成像对照与接续事项见[功能与测试状态](
 4. 打开“图像画质设置 → 胶片模拟”，即可选择 **REALA ACE** 或 **FORTE CHROME**。按原厂菜单开启人脸／人眼检测即可使用眼搜索优化。视频菜单可选择 4K 59.94P／50P。
 5. 结束后关机。下次普通开机使用机内安装的原厂固件；再次使用扩展功能时重复组合键启动。
 
-完整版会在 SD 卡写入 AF 诊断日志。反馈问题时，请注明 **v25**、操作步骤、问题表现及相关日志。
+完整版会在 SD 卡写入 AF 诊断日志。反馈问题时，请注明 **v34**、操作步骤、问题表现及相关日志。
 
 ```mermaid
 flowchart LR
@@ -74,7 +74,7 @@ flowchart LR
 
 ## 源码与构建
 
-用 `scripts/build_v25.py` 从原厂 DAT 重建当前完整包。眼搜索、视频模块源码和发布配方已纳入构建。步骤和版本对照见 [v25 交接](docs/v25交接.md)。
+通过 [v34 构建入口](scripts/build_v34.py) 从原厂 DAT 重建。详见 [v34 构建与测试](docs/v34.md) 和 [XP4 算法仓库](https://github.com/xlxsui/fuji-xp4-face)。
 
 ### 历史构建入口
 

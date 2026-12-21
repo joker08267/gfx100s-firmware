@@ -1,5 +1,26 @@
 [
   {
+    "version": "v34",
+    "profile": "ra-fc-xp4-af3-video-native-ram-fast-v34",
+    "archive": "gfx100s-2.13-full-v34.zip",
+    "archive_bytes": 11699084,
+    "github_url": "https://github.com/xlxsui/gfx100s-firmware/raw/refs/heads/main/firmware/gfx100s-2.13-full-v34.zip",
+    "paired_files": [
+      {
+        "name": "FFINIT.BIN",
+        "bytes": 41096,
+        "bytes_equal": true
+      },
+      {
+        "name": "FFBOOT.BIN",
+        "bytes": 37806080,
+        "bytes_equal": true
+      }
+    ],
+    "download_url": "http://cdn.xlxs.top/gfx100s/firmware/gfx100s-2.13-full-v34.zip",
+    "sha256": "d7db342b79324826fa1b98db020d3db8741cb43f7a578eae31c51ba47aec308b"
+  },
+  {
     "version": "v25",
     "profile": "ra-fc-xp4-af3-video-native-ram-fast-v25",
     "archive": "gfx100s-2.13-full-v25.zip",
