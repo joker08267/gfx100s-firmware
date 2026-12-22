@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Portable patcher & compiler for GFX100S 2.13 (v34 baseline):
-  1) V1.8-SidePose Face/Eye AF optimizations:
+"""Complete portable builder & patcher for GFX100S 2.13 (v34 baseline):
+  1) R2 Lite V1.5 quantized INT8 eye-rescue CNN (0x008A0000..0x008A4000 & 0x0089FC00..0x008A0000):
+     - Compiles upstream native_eye_flow.c (ARM) + native_eye_window36_r2.c (ARM -Oz)
+       + compacted single_v15.c + advisory.c (Thumb-2 -Oz, .shift_table placed in retry slot)
+     - Preserves original gfx_eye_resample / gfx_eye_rank_model bytes & addresses 100% identically
+     - Links work BSS (2,548 B) into aligned zero-page tail [0x008A3000..0x008A4000]
+  2) V1.8-SidePose Face Detection & HDR LUT patches (0x008908B8..0x00894BF0):
      - 4-quadrant all-weather Face HDR gamma LUTs (tone=3/4) + real-world tone priority order
      - sample_face unblocking + 4-instruction Side-Face Pose Unlock
-     - R2 Lite V1.5 quantized INT8 eye-rescue CNN (11.2 KiB, ~12.5 ms/pass on Cortex-A7)
-  2) V1.9.4 In-Camera 3-Step Digital Crop (60MP / 40MP / 24MP) for Still Photography:
+  3) V1.9.4 In-Camera 3-Step Digital Crop (60MP / 40MP / 24MP) for Still Photography:
      - Still JPEG hardware RSZ crop hook at 0x0229F8E8 (preserves 102MP .RAF, 35mm mode, Movie mode)
      - EVF & LCD centered crop framing box across all 4 Group-A OSD painters (0x03EB8980)
      - 1-click Fn cycler repurposed on DOF Preview (景深预览, id=5): OFF -> 60MP -> 40MP -> 24MP -> OFF
@@ -32,6 +36,13 @@ ROOT = Path(__file__).resolve().parents[2]
 CROP_SRC = ROOT / 'src' / 'digital_crop'
 EYE_SRC = ROOT / 'src' / 'eye_search'
 R2_SRC = EYE_SRC / 'r2lite_v18'
+
+# --- R2 Lite V1.5 native eye module memory map (GFX100S 2.13 v25/v34, matches scripts/eye_v25.py) ---
+R2_RETRY_ADDR = 0x00898000
+R2_RETRY_END  = 0x00898400  # 1,024 B (native_eye_window36_r2 + .shift_table)
+R2_FLOW_ADDR  = 0x00899000
+R2_FLOW_CODE  = 0x0089C000  # 12,288 B (4 KiB stock native_eye_flow + 8 KiB Thumb-2 R2 Lite)
+R2_FLOW_END   = 0x0089D000  # 4,096 B aligned zero-page tail for Work BSS (2,548 B)
 
 # --- V1.8-SidePose Face Detection & HDR LUT patch addresses (GFX100S 2.13) ---
 TONES13_ADDR = 0x008946C8
@@ -92,6 +103,11 @@ CROP_MODES = {
     'GRID_24_40MP':    dict(osd_frame=3, width=7296, height=5472, x2=4368, y2=3276, mp=39.92, zoom=1.5965, scale_q10=641),
     'HD_FRAMING_24MP': dict(osd_frame=1, width=5664, height=4248, x2=6000, y2=4500, mp=24.06, zoom=2.0565, scale_q10=498),
 }
+
+ALLOWED_R2_RANGES = (
+    (R2_RETRY_ADDR, R2_RETRY_END),
+    (R2_FLOW_ADDR + 4096, R2_FLOW_CODE),
+)
 
 ALLOWED_FACE_RANGES = (
     (TONES13_ADDR, TONES13_ADDR + 52),
@@ -179,12 +195,156 @@ def find_clang(explicit: str | None = None) -> Path:
     raise FileNotFoundError('ARMv7 clang not found; pass --clang or set CLANG env var.')
 
 
-def _cc(clang: Path, cwd: Path, *args) -> None:
+def _cc(clang: Path, cwd: Path, *args, extra_includes: tuple[Path, ...] = ()) -> None:
+    inc_flags: list[str] = []
+    for inc in (EYE_SRC, R2_SRC, CROP_SRC, *extra_includes):
+        inc_flags.extend(('-I', str(inc)))
     subprocess.run(
         [str(clang), '--target=armv7-none-eabi', '-mcpu=cortex-a7', '-mfloat-abi=soft',
-         '-ffreestanding', '-fno-builtin', '-DGFX100S_V25',
-         '-I', str(EYE_SRC), '-I', str(R2_SRC), '-I', str(CROP_SRC), *map(str, args)],
+         '-ffreestanding', '-fno-builtin', '-DGFX100S_V25', *inc_flags, *map(str, args)],
         cwd=cwd, check=True,
+    )
+
+
+def _compact_r2lite_source(t: Path) -> Path:
+    """Fold 32-bit bias[] into 16-bit .shift_table + exact 65536-multiple delta fixups,
+    joining single_v15.c + tiny.inc + weights_v14.h + advisory.c into a single translation unit."""
+    w = (R2_SRC / 'weights_v14.h').read_text(encoding='ascii')
+    bias = next(l for l in w.splitlines() if ' bias[' in l)
+    orig = [int(q) for q in re.findall(r'-?\d+', bias.partition('{')[2])]
+    values = [((v + 32768) % 65536) - 32768 for v in orig]
+    deltas = [(i, orig[i] - values[i]) for i in range(len(orig)) if orig[i] != values[i]]
+    assert len(values) == 134 and all(d % 65536 == 0 for _, d in deltas)
+
+    layers = next(l for l in w.splitlines() if ' layers[' in l)
+    fields = list(map(int, re.findall(r'\d+', layers.partition('{')[2])))
+    assert len(fields) == 66 and all(v <= (65535 if j % 6 == 0 else 255) for j, v in enumerate(fields))
+
+    w = w.replace(
+        bias,
+        '__attribute__((section(".shift_table"))) static const short bias[] = {'
+        + ','.join(map(str, values)) + '};',
+    )
+    w = w.replace(
+        'static const Layer layers[]',
+        '__attribute__((section(".shift_table"))) static const Layer layers[]',
+    )
+    fixes = ''.join(f'if(i=={i}u)v+={d};' for i, d in deltas)
+    w += f'\nstatic inline int bias_at(unsigned i){{int v=bias[i];{fixes}return v;}}\n'
+
+    tiny = (R2_SRC / 'tiny.inc').read_text(encoding='utf-8')
+    assert tiny.count('bias[offset+o]') == 3
+    tiny = tiny.replace('u32 start,offset;u8 co', 'u16 start;u8 offset,co')
+    tiny = tiny.replace('bias[offset+o]', 'bias_at(offset+o)')
+    tiny = tiny.replace('#include "weights.h"', w)
+
+    model = (R2_SRC / 'single_v15.c').read_text(encoding='utf-8').replace('#include "tiny.inc"', tiny)
+    joined = t / 'r2_joined.c'
+    joined.write_text(model + '\n#include "advisory.c"\n', encoding='utf-8')
+    return joined
+
+
+def _link_r2_module(clang: Path, t: Path, name: str, files: list[str], addr: int, end: int,
+                    entry: str, layout: str, extra: str = ''):
+    from elftools.elf.elffile import ELFFile
+
+    (t / f'{name}.ld').write_text(f'''
+PHDRS {{ code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }}
+SECTIONS {{
+ {extra}
+ .text {addr:#x} : {{ {layout} }} :code
+ .bss (NOLOAD) : ALIGN({4096 if extra else 16}) {{ *(.bss*) *(COMMON) }} :data
+ /DISCARD/ : {{ *(.ARM.exidx*) *(.comment*) *(.note*) }}
+ ASSERT(ADDR(.bss)+SIZEOF(.bss)<={end:#x},"r2 module over budget")
+}}''', encoding='utf-8')
+    _cc(clang, t, '-nostdlib', '-fuse-ld=lld', f'-Wl,-T,{name}.ld', '-Wl,-e,' + entry, *files, '-o', name + '.elf')
+    with (t / f'{name}.elf').open('rb') as f:
+        e = ELFFile(f)
+        symtab = list(e.get_section_by_name('.symtab').iter_symbols())
+        undefs = [s.name for s in symtab if s.name and s['st_shndx'] == 'SHN_UNDEF']
+        assert not undefs, f'Undefined symbols in {name}: {undefs}'
+        symbols = {s.name: int(s['st_value']) for s in symtab if s.name}
+        assert all(not a['sh_size'] or not (a['sh_flags'] & 2) or a.name in ('.text', '.bss', '.retry')
+                   for a in e.iter_sections())
+        assert symbols[entry] == addr
+        data = bytearray(e.get_section_by_name('.text').data())
+        bss = e.get_section_by_name('.bss')
+        bss_sz = int(bss['sh_size']) if bss else 0
+        assert addr + len(data) <= end and (not bss or bss['sh_addr'] + bss_sz <= end)
+        if extra:
+            return data, symbols, bss_sz, e.get_section_by_name('.retry').data()
+        return data, symbols, bss_sz
+
+
+def patch_r2lite_v15(clang: Path, t: Path, variant: bytearray, app: bytes, upstream_root: Path) -> dict:
+    """Compile, jointly link, and inject R2 Lite V1.5 + native_eye_flow + native_eye_window36_r2."""
+    flow_src = upstream_root / 'src' / 'eye_search' / 'native_eye_flow.c'
+    ranker_json = upstream_root / 'configs' / 'eye-ranker.json'
+    if not flow_src.is_file() or not ranker_json.is_file():
+        raise FileNotFoundError(
+            f'Missing upstream native_eye_flow.c or configs/eye-ranker.json under {upstream_root}. '
+            'Run inside xlxsui/gfx100s-firmware or pass --upstream-root.'
+        )
+
+    cancel_m = re.search(r'#define EYE_CANCEL (0x[0-9a-fA-F]+)', flow_src.read_text(encoding='utf-8'))
+    assert cancel_m, 'EYE_CANCEL macro not found in native_eye_flow.c'
+    cancel = cancel_m.group(1)
+
+    joined = _compact_r2lite_source(t)
+    _cc(clang, t, '-O2', '-marm', '-fstack-usage', '-c', flow_src, '-o', 'flow.o')
+    _cc(clang, t, '-Oz', '-marm', '-fstack-usage', '-c', R2_SRC / 'native_eye_window36_r2.c', '-o', 'trial.o')
+    _cc(clang, t, '-Oz', '-mthumb', '-fno-vectorize', '-fno-slp-vectorize',
+        '-DEYE_CANCEL=' + cancel, '-fno-stack-protector', '-fstack-usage', '-c', joined, '-o', 'net.o')
+
+    flow_layout = 'flow.o(.text*) flow.o(.rodata*) flow.o(.data*) flow.o(.bss*)'
+    native, fn, _ = _link_r2_module(clang, t, 'flow', ['flow.o'], R2_FLOW_ADDR, R2_FLOW_END,
+                                    'gfx_eye_resample', flow_layout)
+    rank_weight = bytes.fromhex(json.loads(ranker_json.read_text(encoding='utf-8'))['binary_hex'])
+    offset = fn['gfx_eye_rank_model'] - R2_FLOW_ADDR
+    assert offset + len(rank_weight) <= len(native)
+    native[offset:offset + len(rank_weight)] = rank_weight
+    assert bytes(native) == bytes(app[R2_FLOW_ADDR:R2_FLOW_ADDR + len(native)]), \
+        'Baseline native_eye_flow bytes differ from expected v25/v34 image'
+    assert not any(app[R2_FLOW_ADDR + len(native):R2_FLOW_END]), 'Expected zero-filled spare region in native_eye_flow'
+
+    flow, sy, bss, after = _link_r2_module(
+        clang, t, 'combined', ['trial.o', 'flow.o', 'net.o'],
+        R2_FLOW_ADDR, R2_FLOW_END, 'gfx_eye_resample',
+        flow_layout + ' FILL(0x00000000); . = ALIGN(4096); *(.text*) *(.rodata*) *(.data*)',
+        f'.retry {R2_RETRY_ADDR:#x} : {{ trial.o(.text*) trial.o(.rodata*) trial.o(.data*) net.o(.shift_table) }} :code',
+    )
+    assert len(flow) <= R2_FLOW_CODE - R2_FLOW_ADDR and bss <= R2_FLOW_END - R2_FLOW_CODE
+    assert all(sy[k] == v for k, v in fn.items() if k.startswith('gfx_'))
+    flow[offset:offset + len(rank_weight)] = rank_weight
+    assert flow[:len(native)] == native
+    assert flow[len(native):4096] == bytes(4096 - len(native))
+    assert sy['work'] == R2_FLOW_CODE and sy['work'] + bss <= R2_FLOW_END
+    assert (sy['r2_note'] & 1) and (sy['single'] & 1)
+    assert sy['gfx_native_eye_missing_retry'] == R2_RETRY_ADDR and len(after) <= R2_RETRY_END - R2_RETRY_ADDR
+
+    variant[R2_RETRY_ADDR:R2_RETRY_END] = after.ljust(R2_RETRY_END - R2_RETRY_ADDR, b'\0')
+    variant[R2_FLOW_ADDR:R2_FLOW_ADDR + len(flow)] = flow
+    assert bytes(variant[R2_FLOW_ADDR:R2_FLOW_ADDR + 4096]) == bytes(app[R2_FLOW_ADDR:R2_FLOW_ADDR + 4096])
+
+    stacks = {}
+    for s in sorted(t.glob('*.su')):
+        for line in s.read_text(encoding='utf-8').splitlines():
+            name, n, kind = line.split('\t')
+            stacks[s.stem + '.' + name.split(':')[-1]] = [int(n), kind]
+
+    return dict(
+        retry_addr=hex(R2_RETRY_ADDR),
+        retry_size=len(after),
+        retry_capacity=R2_RETRY_END - R2_RETRY_ADDR,
+        flow_addr=hex(R2_FLOW_ADDR),
+        flow_size=len(flow),
+        flow_code_capacity=R2_FLOW_CODE - R2_FLOW_ADDR,
+        work_addr=hex(sy['work']),
+        work_bss_bytes=bss,
+        r2_note=hex(sy['r2_note']),
+        single=hex(sy['single']),
+        original_flow_identical=True,
+        stacks=stacks,
     )
 
 
@@ -356,15 +516,18 @@ SECTIONS {{
 
 
 def in_allowed_patch_ranges(offset: int) -> bool:
-    return any(lo <= offset < hi for lo, hi in (*ALLOWED_FACE_RANGES, *ALLOWED_CROP_RANGES))
+    return any(lo <= offset < hi for lo, hi in (*ALLOWED_R2_RANGES, *ALLOWED_FACE_RANGES, *ALLOWED_CROP_RANGES))
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description='Apply V1.8-SidePose + V1.9.4 Digital Crop patches to a decoded GFX100S 2.13 RAM image.')
-    ap.add_argument('--input-bin', required=True, type=Path, help='Decoded GFX100S 2.13 application RAM image')
+    ap = argparse.ArgumentParser(description='Compile and apply R2 Lite V1.5 + V1.8-SidePose + V1.9.4 Digital Crop to a decoded GFX100S 2.13 v34 RAM image.')
+    ap.add_argument('--input-bin', required=True, type=Path, help='Decoded GFX100S 2.13 v34 application RAM image')
     ap.add_argument('--output-bin', required=True, type=Path, help='Output patched application RAM image')
     ap.add_argument('--clang', default=None, help='Path to ARMv7 clang (or set CLANG env var)')
-    ap.add_argument('--skip-face', action='store_true', help='Apply only V1.9.4 Digital Crop without V1.8 Face patches')
+    ap.add_argument('--upstream-root', type=Path, default=ROOT, help='Path to xlxsui/gfx100s-firmware root containing native_eye_flow.c and configs/eye-ranker.json')
+    ap.add_argument('--skip-r2lite', action='store_true', help='Skip compiling & injecting R2 Lite V1.5')
+    ap.add_argument('--skip-face', action='store_true', help='Skip V1.8-SidePose / Face HDR LUT patches')
+    ap.add_argument('--skip-crop', action='store_true', help='Skip V1.9.4 Digital Crop patches')
     ap.add_argument('--report', type=Path, default=None, help='Optional JSON summary output path')
     args = ap.parse_args()
 
@@ -375,9 +538,12 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix='gfx100s-v194-') as td:
         t = Path(td)
+        if not args.skip_r2lite:
+            report['r2lite_v15'] = patch_r2lite_v15(clang, t, variant, app, args.upstream_root)
         if not args.skip_face:
             report['face_patches'] = patch_v18_face(variant, app)
-        report['crop_patches'] = patch_v194_crop(clang, t, variant, app)
+        if not args.skip_crop:
+            report['crop_patches'] = patch_v194_crop(clang, t, variant, app)
 
     outside = [i for i, (a, b) in enumerate(zip(app, variant)) if a != b and not in_allowed_patch_ranges(i)]
     assert not outside, f'Modified bytes outside allowed ranges: {[hex(x) for x in outside[:16]]}'

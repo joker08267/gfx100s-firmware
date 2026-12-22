@@ -67,7 +67,7 @@ class DigitalCropAndV18Tests(unittest.TestCase):
             self.assertTrue(all(a <= b for a, b in zip(lut, lut[1:])))
 
     def test_allowed_patch_ranges_disjoint_and_valid(self):
-        ranges = sorted((*pv.ALLOWED_FACE_RANGES, *pv.ALLOWED_CROP_RANGES))
+        ranges = sorted((*pv.ALLOWED_R2_RANGES, *pv.ALLOWED_FACE_RANGES, *pv.ALLOWED_CROP_RANGES))
         for lo, hi in ranges:
             self.assertLess(lo, hi)
         for (_, prev_hi), (lo, _) in zip(ranges, ranges[1:]):
@@ -80,17 +80,23 @@ class DigitalCropAndV18Tests(unittest.TestCase):
             ROOT / 'src' / 'digital_crop' / 'crop_fn.S',
             ROOT / 'src' / 'digital_crop' / 'crop_postview.c',
             ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'advisory.c',
+            ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'd342_public.h',
+            ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'd342_retry.h',
+            ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'native_eye_window36_r2.c',
             ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'single_v15.c',
             ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'single.h',
             ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'tiny.inc',
             ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'side.inc',
             ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'weights_v14.h',
+            ROOT / 'scripts' / 'eye_search' / 'train_r2lite_v14.py',
         )
         for p in required:
             self.assertTrue(p.is_file(), f'Missing source file: {p}')
             text = p.read_text(encoding='utf-8')
             self.assertNotIn('D:\\', text, f'Hardcoded local drive path found in {p}')
             self.assertNotIn('../af42-lite-r2/', text, f'Non-portable relative include in {p}')
+        adv = (ROOT / 'src' / 'eye_search' / 'r2lite_v18' / 'advisory.c').read_text(encoding='utf-8')
+        self.assertIn('scale<40', adv, 'R2 Lite adoption threshold should allow 40..63px faces')
 
 
 if __name__ == '__main__':

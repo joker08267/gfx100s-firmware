@@ -109,7 +109,7 @@ void r2_note(const u8 *desc,const u8 *pixels,u32 w,u32 h,u16 *points,
         if((code==FIRST && !mask) || (code==EXTRA && (mask==1 || mask==2))){
             int hole=mask==1?2:0;
             if(!mask)hole=choose_side(&im,cx,scale,a,&anchor);
-            if(status!=1 || scale<64 || !verify)choice=UNSUPPORTED;
+            if(status!=1 || scale<40 || !verify)choice=UNSUPPORTED;
             else if(hole<0)choice=LOG_ONLY;
             else if(mask && !pair_ok(f,hole,a->x,a->y))choice=ORDER;
             else {
